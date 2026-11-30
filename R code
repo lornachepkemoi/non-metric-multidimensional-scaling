@@ -1,0 +1,315 @@
+#Importing data and reading it in R
+library(readxl)
+library(tibble)
+library(vctrs)
+library(vegan)
+library(dplyr)
+library(tidyverse)
+library(randomForest)
+library(vip)
+library(goeveg)
+library(ggplot2)
+library(ggforce)
+setwd("C:/Users/HP/Downloads")
+Nightshade<-read_excel("Data for NMDS.xlsx")
+
+#Extracting African nightshade species(Solanum Sarrachoides, S. Scabrum and S. Villosum) and chemical volatiles columns
+Nightshade_factor<-Nightshade[1]
+Nightshade_conc<-Nightshade[2:59]
+
+#Renaming the 58 compounds
+colnames(Nightshade_conc)<-paste("c", 1:58, sep="")
+Nightshade_conc
+
+#############Data analysis of 58 chemical volatiles##########################
+
+#Pairwise comparison (dis)similarity between the African nightshade species based on chemical volatiles 
+#and rounding up the decimal places to 4
+Nightshade_distmatrix<-round(vegdist(Nightshade_conc,method="bray", diag = TRUE),4)
+Nightshade_distmatrix
+
+#Exploring different distance measures in the implementation of NMDS
+#Screeplots to determine the best k dimensions
+set.seed(1234)
+Bray_Curtis_screeplot<-dimcheckMDS(
+  Nightshade_conc,
+  distance = "bray",
+  k = 6,
+  trymax = 100,
+  autotransform = FALSE
+)
+
+
+#Based on the scree plots obtained, k=3 was chosen as the best dimension
+#Performing NMDS on chemical volatiles data with three dimensions k=1,k=2 and k=3 to obtain the best stress value
+
+##Bray-Curtis
+set.seed(1234)
+#k=1
+Nightshade_conc_nmds1.bray<-
+  metaMDS(Nightshade_conc,
+          distance = "bray",
+          k = 1,trymax = 100,
+          wascores = TRUE)
+
+Nightshade_conc_nmds1.bray
+
+#k=2
+Nightshade_conc_nmds2.bray<-
+  metaMDS(Nightshade_conc,
+          distance = "bray",
+          k = 2,trymax = 100,
+          wascores = TRUE)
+
+Nightshade_conc_nmds2.bray
+
+#k=3
+Nightshade_conc_nmds3.bray <-
+  metaMDS(Nightshade_conc,
+          distance = "bray",
+          k = 3,trymax = 100,
+          wascores = TRUE)
+
+Nightshade_conc_nmds3.bray
+
+
+
+#Shepards diagram
+shepard1<-stressplot(Nightshade_conc_nmds2.bray) 
+shepard1
+
+
+######Extracting African nightshade species and chemical volatiles scores based on bray curtis distance
+##comp.scores-chemical volatiles scores
+##species.scores-nightshade species scores
+
+scores(Nightshade_conc_nmds2.bray)
+
+####Bray curtis distance NMDS scores
+comp.scores_bray<-as.data.frame(scores(Nightshade_conc_nmds2.bray,"species"))
+comp.scores_bray<-cbind(comp.scores_bray,Compounds=rownames(comp.scores_bray))
+
+species.scores_bray<-as.data.frame(scores(Nightshade_conc_nmds2.bray,"sites"))
+Nightshade$species<-as.factor(Nightshade$species)
+species.scores_bray<-cbind(species.scores_bray,Species=Nightshade$species)
+
+#NMDS ordination plot fitted with ellipses based on Bray-Curtis distance
+NMDS_Nightshades_plot.bray<-ggplot()+
+  geom_point(data = species.scores_bray,
+             mapping=aes(x=NMDS1,y=NMDS2,shape=Species,colour=Species),
+             alpha=1000,size=5.5)+
+  geom_text(data=comp.scores_bray,aes(x=NMDS1,y=NMDS2,label= Compounds),
+            size=5)+
+  theme_minimal()+
+  theme(panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_rect(),
+        axis.ticks = element_line(colour = "black"),
+        axis.ticks.length = unit(0.15, "cm"),
+        legend.position = "right")+
+  ggforce::geom_mark_ellipse(data=species.scores_bray, 
+                             aes(x=NMDS1, y=NMDS2,
+                                 fill=Species, colour=Species),
+                             expand = unit(3.1,"cm"))+
+  coord_cartesian(xlim = c(-1.2,1.5), ylim = c(-2.1,2))
+
+
+NMDS_Nightshades_plot.bray
+
+
+#Hypothesis testing for significant differences of chemical volatiles between the three African nightshade species 
+#Permanova using adonis2 function
+set.seed(2000)
+Nightshade.adon<- adonis2(Nightshade_conc~Nightshade$species,permutations = 999,method='bray')
+Nightshade.adon
+
+#Anosim test
+set.seed(2000)
+Nightshade.anos<-anosim(Nightshade_conc, Nightshade$species, distance = "bray", permutations = 999)
+Nightshade.anos
+
+#########End of Data analysis of 58 chemical volatiles############################
+
+##########simper analysis####
+set.seed(2000)
+simper_method<-simper(Nightshade_conc, Nightshade$species, permutations = 999)
+summary(simper_method)
+attributes(simper_method)
+
+
+##Sarrachoides_S. Villosum
+sv<-summary(simper_method)$'S. Sarrachoides_S. Villosum'%>%
+  filter(p < 0.05)
+comparison<-rep('S. Sarrachoides_S. Villosum', times = 3)
+sv_comp<-data.frame(comparison)
+sv<-cbind(sv,sv_comp)
+sv
+
+##S. Sarrachoides_S. Scabrum
+sar_sca<-summary(simper_method)$'S. Sarrachoides_S. Scabrum'%>%
+  filter(p < 0.05)
+comparison<-rep('S. Sarrachoides_S. Scabrum', times = 3)
+sar_sca_comp<-data.frame(comparison)
+sar_sca<-cbind(sar_sca,sar_sca_comp)
+sar_sca
+
+##S. Villosum_S. Scabrum
+sv_sca<-summary(simper_method)$'S. Villosum_S. Scabrum'%>%
+  filter(p < 0.05)
+dim(sv_sca)
+comparison<-rep('S. Villosum_S. Scabrum', times = 9)
+sv_sca_comp<-data.frame(comparison)
+sv_sca<-cbind(sv_sca,sv_sca_comp)
+sv_sca
+
+Volatiles<-rbind(sv,sar_sca,sv_sca)
+
+df<-data.frame(Volatiles)
+df
+
+######Random Forest analysis######
+set.seed(2000)
+RF.data.all<-randomForest(as.factor(Nightshade$species)~.,Nightshade_conc, mtry=7,importance=TRUE, do.trace=1000, ntree=500, proximity=TRUE, keep.forest=TRUE) #note: rule for mtry: mtry=sqrt(n_compounds)
+RF.data.all
+
+mtry <- tuneRF(Nightshade_conc,Nightshade$species, ntreeTry=500,
+               stepFactor=1.5)
+
+
+best.m <- mtry[mtry[, 2] == min(mtry[, 2]), 1]
+print(mtry)
+print(best.m)
+
+MDAplot<-varImpPlot(RF.data.all , sort = TRUE,pch=20, main = NULL, type = 1)
+
+vip(RF.data.all,num_features = 12L,aesthetics = list(fill= "#000066"))+theme_bw()+
+  theme(
+    plot.background = element_blank()
+    ,panel.grid.major = element_blank()
+    ,panel.grid.minor = element_blank())+
+  theme(axis.line = element_line(color = 'black'))
+
+
+####################Data analysis of relevant chemical volatiles based on RF and SIMPER###########################
+
+#####subsetting raw data (58chemical volatiles) based on RF+SIMPER#############
+Important_cols_comb<-subset(Nightshade_conc, select = c("c3","c6","c7","c10","c12","c31","c32","c33","c38","c39","c40","c45","c46","c50","c52","c54"))
+Important_cols_comb
+
+
+
+##########NMDS##############
+#Pairwise comparison (dis)similarity between the African nightshade species based on chemical volatiles 
+#and rounding up the decimal places to 4
+Nightshade_distmatrix_comb<-round(vegdist(Important_cols_comb,method="bray", diag = TRUE),4)
+Nightshade_distmatrix_comb
+
+
+#Exploring different distance measures in the implementation of NMDS
+#Screeplots to determine the best k dimensions
+set.seed(1234)
+Bray_Curtis_screeplot_comb<-dimcheckMDS(
+  Important_cols_comb,
+  distance = "bray",
+  k = 6,
+  trymax = 100,
+  autotransform = FALSE
+)
+
+
+#Based on the scree plots obtained, k=3 was chosen as the best dimension
+#Performing NMDS on chemical volatiles data with three dimensions k=1,k=2 and k=3 to obtain the best stress value
+
+##Bray-Curtis
+set.seed(1234)
+#k=1
+Nightshade_conc_nmds1.bray.comb<-
+  metaMDS(Important_cols_comb,
+          distance = "bray",
+          k = 1,trymax = 100,
+          wascores = TRUE)
+
+Nightshade_conc_nmds1.bray.comb
+
+#k=2
+Nightshade_conc_nmds2.bray.comb<-
+  metaMDS(Important_cols_comb,
+          distance = "bray",
+          k = 2,trymax = 100,
+          wascores = TRUE)
+
+Nightshade_conc_nmds2.bray.comb
+
+#k=3
+Nightshade_conc_nmds3.bray.comb <-
+  metaMDS(Important_cols_comb,
+          distance = "bray",
+          k = 3,trymax = 100,
+          wascores = TRUE)
+
+Nightshade_conc_nmds3.bray.comb
+
+
+
+#Shepards diagram 
+
+shepard2<-stressplot(Nightshade_conc_nmds2.bray.comb) 
+shepard2
+
+#Extracting African nightshade species and chemical volatiles scores based on Bray Curtis
+##comp.scores-chemical volatiles scores
+##species.scores-nightshade species scores
+
+scores(Nightshade_conc_nmds2.bray.comb)
+
+####Bray curtis distance NMDS scores
+comp.scores_bray.comb<-as.data.frame(scores(Nightshade_conc_nmds2.bray.comb,"species"))
+comp.scores_bray.comb<-cbind(comp.scores_bray.comb,Compounds=rownames(comp.scores_bray.comb))
+
+species.scores_bray.comb<-as.data.frame(scores(Nightshade_conc_nmds2.bray.comb,"sites"))
+Nightshade$species<-as.factor(Nightshade$species)
+species.scores_bray.comb<-cbind(species.scores_bray.comb,Species=Nightshade$species)
+
+#NMDS ordination plot fitted with ellipses based on Bray-Curtis distance
+NMDS_Nightshades_plot.comb<-ggplot()+
+  geom_point(data = species.scores_bray.comb,
+             mapping=aes(x=NMDS1,y=NMDS2,shape=Species,colour=Species),
+             alpha=1000,size=5.5)+
+  geom_text(data=comp.scores_bray.comb,aes(x=NMDS1,y=NMDS2,label= Compounds),
+            size=5)+
+  theme_minimal()+
+  theme(panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_rect(),
+        axis.ticks = element_line(colour = "black"),
+        axis.ticks.length = unit(0.15, "cm"),
+        legend.position = "right")+
+  ggforce::geom_mark_ellipse(data=species.scores_bray.comb, 
+                             aes(x=NMDS1, y=NMDS2,
+                                 fill=Species, colour=Species),
+                             expand = unit(1.5,"cm"))+
+  coord_cartesian(xlim = c(-1.5,2.5), ylim = c(-2.1,2))
+
+
+NMDS_Nightshades_plot.comb
+
+
+#Hypothesis testing for significant differences of chemical volatiles between the three African nightshade species 
+#Permanova using adonis2 function
+set.seed(2000)
+Nightshade.adon.comb<- adonis2(Important_cols_comb~Nightshade$species,permutations = 999,method='bray')
+Nightshade.adon.comb
+
+#Anosim test
+set.seed(2000)
+Nightshade.anos.comb<-anosim(Important_cols_comb, Nightshade$species, distance = "bray", permutations = 999)
+Nightshade.anos.comb
+
+#End of combined significant variables in RF+SIMPER###
+
+#shepard plots combined
+par(mfrow=c(1,2))
+stressplot(Nightshade_conc_nmds2.bray)+mtext("(a)",side=1, line=4, cex.lab=1,las=1, col="black")
+stressplot(Nightshade_conc_nmds2.bray.comb)+mtext("(b)",side=1, line=4, cex.lab=1,las=1, col="black")
+
+################End of data analysis of relevant chemical volatiles based on RF and SIMPER#############################
